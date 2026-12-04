@@ -1,7 +1,14 @@
+import logging
 import pandas as pd
 import streamlit as st
 
 from query_runner import execute_query
+
+logger = logging.getLogger(__name__)
+
+def metric_value(value, suffix=''):
+    number = pd.to_numeric(value, errors='coerce')
+    return f'{number:.2f}{suffix}' if pd.notna(number) else 'N/A'
 
 
 def load_data(sql):
@@ -66,13 +73,13 @@ def render_operations_dashboard():
         late_rate = pd.to_numeric(late_rate_data.loc[0, "late_delivery_rate"], errors="coerce") if not late_rate_data.empty else float("nan")
         review = pd.to_numeric(review_data.loc[0, "avg_review_score"], errors="coerce") if not review_data.empty else float("nan")
 
-        aov = revenue / orders if orders else 0
+        aov = revenue / orders if orders else float('nan')
 
         a, b, c, d, e = st.columns(5)
-        a.metric("Total Sales (GMV)", f"₹{revenue:,.0f}")
+        a.metric("Total Sales (GMV)", f"R${revenue:,.0f}")
         b.metric("Late Delivery Rate", f"{late_rate:.2f}%" if pd.notna(late_rate) else "N/A")
         c.metric("Total Orders", f"{orders:,.0f}")
-        d.metric("Average Order Value", f"₹{aov:,.2f}")
+        d.metric("Average Order Value", f"R${aov:,.2f}" if pd.notna(aov) else "N/A")
         e.metric("Average Review Score", f"{review:.2f}/5" if pd.notna(review) else "N/A")
 
         left, right = st.columns(2)
@@ -100,22 +107,36 @@ def render_operations_dashboard():
 
     except Exception as error:
         st.error("Operations dashboard data could not be loaded.")
-        st.code(str(error))
+        logger.exception("Dashboard query failed")
 
 
 def render_delivery_analysis():
-    from datetime import date
-
     st.subheader("Delivery Analysis")
-    st.caption("Where and why parcels are late, and what this does to reviews.")
+    st.caption("Where deliveries are late and how delays are associated with review scores.")
+
+    try:
+        bounds = load_data("""
+            SELECT MIN(purchase_date)::date AS first_date,
+                   MAX(purchase_date)::date AS last_date
+            FROM analytics.v_order_facts;
+        """)
+        first_date = pd.to_datetime(bounds.iloc[0]["first_date"]).date()
+        last_date = pd.to_datetime(bounds.iloc[0]["last_date"]).date()
+        if pd.isna(first_date) or pd.isna(last_date):
+            st.info("No purchase dates are available.")
+            return
+    except Exception:
+        logger.exception("Could not load purchase date bounds")
+        st.error("Purchase dates could not be loaded.")
+        return
 
     date_col, spacer = st.columns([2, 5])
     with date_col:
         selected_range = st.date_input(
             "Date Range (purchase date)",
-            value=(date(2017, 1, 1), date(2018, 8, 31)),
-            min_value=date(2016, 9, 1),
-            max_value=date(2018, 10, 31),
+            value=(first_date, last_date),
+            min_value=first_date,
+            max_value=last_date,
             key="delivery_date_range"
         )
 
@@ -141,11 +162,15 @@ def render_delivery_analysis():
             ROUND(AVG(
                 (NULLIF(TRIM(o.order_delivered_customer_date), '')::date
                  - NULLIF(TRIM(o.order_purchase_timestamp), '')::date)::numeric
-            ), 2) AS avg_delivery_days,
+            ) FILTER (WHERE NULLIF(TRIM(o.order_delivered_customer_date), '') IS NOT NULL
+                         AND NULLIF(TRIM(o.order_estimated_delivery_date), '') IS NOT NULL
+                         AND NULLIF(TRIM(o.order_purchase_timestamp), '') IS NOT NULL), 2) AS avg_delivery_days,
             ROUND(AVG(
                 (NULLIF(TRIM(o.order_estimated_delivery_date), '')::date
                  - NULLIF(TRIM(o.order_purchase_timestamp), '')::date)::numeric
-            ), 2) AS avg_estimated_days
+            ) FILTER (WHERE NULLIF(TRIM(o.order_delivered_customer_date), '') IS NOT NULL
+                         AND NULLIF(TRIM(o.order_estimated_delivery_date), '') IS NOT NULL
+                         AND NULLIF(TRIM(o.order_purchase_timestamp), '') IS NOT NULL), 2) AS avg_estimated_days
         FROM analytics.v_order_facts f
         JOIN raw.orders o ON f.order_id = o.order_id
         WHERE f.order_status = 'delivered'
@@ -173,11 +198,15 @@ def render_delivery_analysis():
             ROUND(AVG(
                 (NULLIF(TRIM(o.order_delivered_customer_date), '')::date
                  - NULLIF(TRIM(o.order_purchase_timestamp), '')::date)::numeric
-            ), 2) AS actual_delivery_days,
+            ) FILTER (WHERE NULLIF(TRIM(o.order_delivered_customer_date), '') IS NOT NULL
+                         AND NULLIF(TRIM(o.order_estimated_delivery_date), '') IS NOT NULL
+                         AND NULLIF(TRIM(o.order_purchase_timestamp), '') IS NOT NULL), 2) AS actual_delivery_days,
             ROUND(AVG(
                 (NULLIF(TRIM(o.order_estimated_delivery_date), '')::date
                  - NULLIF(TRIM(o.order_purchase_timestamp), '')::date)::numeric
-            ), 2) AS estimated_delivery_days
+            ) FILTER (WHERE NULLIF(TRIM(o.order_delivered_customer_date), '') IS NOT NULL
+                         AND NULLIF(TRIM(o.order_estimated_delivery_date), '') IS NOT NULL
+                         AND NULLIF(TRIM(o.order_purchase_timestamp), '') IS NOT NULL), 2) AS estimated_delivery_days
         FROM analytics.v_order_facts f
         JOIN raw.orders o ON f.order_id = o.order_id
         WHERE f.order_status = 'delivered'
@@ -199,7 +228,7 @@ def render_delivery_analysis():
                       - NULLIF(TRIM(o.order_estimated_delivery_date), '')::date) <= 15 THEN '11-15 days'
                 WHEN (NULLIF(TRIM(o.order_delivered_customer_date), '')::date
                       - NULLIF(TRIM(o.order_estimated_delivery_date), '')::date) <= 20 THEN '16-20 days'
-                ELSE '20+ days'
+                ELSE '21+ days'
             END AS delay_bucket,
             ROUND(AVG(r.avg_score), 2) AS avg_review_score,
             COUNT(*) AS reviewed_orders
@@ -280,10 +309,10 @@ def render_delivery_analysis():
 
         st.caption(f"Purchase dates: {start_date:%d %b %Y} – {end_date:%d %b %Y}")
         c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Late Delivery Rate", f"{float(kpi['late_delivery_rate'] or 0):.2f}%")
-        c2.metric("Avg Delivery Days", f"{float(kpi['avg_delivery_days'] or 0):.2f}")
-        c3.metric("Avg Estimated Days", f"{float(kpi['avg_estimated_days'] or 0):.2f}")
-        c4.metric("Review Drop When Late", f"{review_drop:.2f}" if review_drop is not None else "N/A")
+        c1.metric("Late Delivery Rate", metric_value(kpi['late_delivery_rate'], '%'))
+        c2.metric("Avg Delivery Days", metric_value(kpi['avg_delivery_days']))
+        c3.metric("Avg Estimated Days", metric_value(kpi['avg_estimated_days']))
+        c4.metric("Review Score Gap (On-time vs Late)", f"{review_drop:.2f}" if review_drop is not None else "N/A")
 
         st.divider()
         left, right = st.columns(2)
@@ -327,4 +356,4 @@ def render_delivery_analysis():
 
     except Exception as error:
         st.error("Delivery analysis data could not be loaded.")
-        st.code(str(error))
+        logger.exception("Dashboard query failed")
