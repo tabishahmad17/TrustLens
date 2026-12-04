@@ -268,7 +268,7 @@ def render_delivery_analysis():
           AND {date_filter}
         GROUP BY 1
         HAVING COUNT(DISTINCT f.order_id) >= 100
-        ORDER BY late_delivery_rate DESC
+        ORDER BY late_delivery_rate DESC, product_category
         LIMIT 10;
     """
 
@@ -298,7 +298,7 @@ def render_delivery_analysis():
         categories = load_data(category_sql)
         states = load_data(state_sql)
 
-        if kpis.empty:
+        if kpis.empty or kpis.iloc[0].isna().all():
             st.info("No delivery records found for this date range.")
             return
 
