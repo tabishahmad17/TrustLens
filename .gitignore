@@ -37,3 +37,6 @@ __pycache__/
 *.session.sql
 # Windows folder metadata
 desktop.ini
+
+# Streamlit local credentials
+.streamlit/secrets.toml

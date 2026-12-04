@@ -176,7 +176,7 @@ The following definitions describe the measures used in the project. Comparisons
 
 A delivery is classified as late when its actual delivery date is later than its estimated delivery date. Delivered orders with a missing actual delivery date are excluded from the eligible denominator because their delivery timing cannot be classified from the available dates.
 
-**Dashboard reference:** The Operations Overview displays GMV of approximately **₹13.5M (₹1.35 crore)**. This is a rounded display value; use the underlying database measure for precise reporting.
+**Dashboard reference:** The Operations Overview displays GMV of approximately **R$13.5M (Brazilian reais; no currency conversion)**. This is a previously documented rounded display value, not independently revalidated. Use the underlying database measure for precise reporting. Power BI currency formatting must also be checked manually.
 
 ## Data Quality Findings
 
@@ -323,7 +323,7 @@ DB_AUDIT_USER = "trustlens_auditor"
 DB_AUDIT_PASSWORD = "your_auditor_password"
 ```
 
-Only add `DB_USER` and `DB_PASSWORD` if the deployed setup path requires an administrator connection. Do not put secrets in source code, screenshots, README values or Git history.
+Keep administrator credentials out of the deployed application; use them only for separate local setup tasks. Do not put secrets in source code, screenshots, README values or Git history.
 
 ## Database Security and Governance
 
