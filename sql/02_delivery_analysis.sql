@@ -82,7 +82,7 @@ WHERE o.order_status = 'delivered'
   AND o.is_late IS NOT NULL
 GROUP BY 1
 HAVING COUNT(DISTINCT o.order_id) >= 100
-ORDER BY late_orders DESC
+ORDER BY late_delivery_pct DESC, product_category
 LIMIT 10;
 
 
